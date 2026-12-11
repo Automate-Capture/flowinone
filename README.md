@@ -1,144 +1,98 @@
-<p align="center">
-  <img src="assets/hero.jpg" alt="FlowInOne" width="900">
+# FlowInOne
+
+<p>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/python-3.10%2B-blue.svg" alt="Python 3.10 or later">
+  <a href="https://automate-capture.github.io/flowinone/"><img src="https://img.shields.io/badge/docs-site-blue.svg" alt="Documentation"></a>
 </p>
 
-<h1 align="center">FlowInOne</h1>
+FlowInOne is PyTorch code for generating images from sketch-like inputs by first drawing every input, including symbols and text, as a picture and then running a flow-matching image generator on that picture.
+
+**Status:** an experimental implementation, run from a clone of the repository. It has no trained weights, no dataset and no recorded results, so nothing has been generated with it here. In the code, the generator ignores the encoded picture it is given (details below). The paper in `paper/` reports a result; the repository does not contain what would be needed to check it.
 
 <p align="center">
-  <strong>Unified image-to-image generation via multimodal flow matching.</strong>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/figures/sketch-to-image-dark.svg">
+    <img src="docs/assets/figures/sketch-to-image-light.svg" alt="The sketch2dream package turns a list of symbols such as a tree, an arrow and a checked box into a drawn picture with SketchRasterizer, encodes the picture with VisualPromptEncoder, and generates an image from noise with VectorVelocityUNet in 50 flow-matching steps. The encoder output is passed to the U-Net, which does not use it, and no trained weights are included." width="792">
+  </picture>
 </p>
 
-<p align="center">
-  <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License"></a>
-  <a href="https://python.org"><img src="https://img.shields.io/badge/Python->=3.10-green.svg" alt="Python Version"></a>
-  <a href="https://github.com/Automate-Capture/flowinone/actions"><img src="https://img.shields.io/badge/Tests-1195_passed-green" alt="Tests"></a>
-</p>
+Most image generators take text, sketches and layouts through different encoders. The idea here is to give them all one form, an image, so that a single generator can work from any of them. For example, the instruction "remove grass" would be drawn as a checked box with a label, and the sketch of a tree and an arrow as shapes on the same canvas. The generator is a flow-matching model: it learns a velocity that moves a noise image toward a clean image, and at generation time it takes 50 small steps (`x = x - v / 50`) from noise.
 
----
+The code is in `src/sketch2dream/`:
 
-FlowInOne introduces a unified framework for image-to-image generation by encoding diverse multimodal inputs—such as sketches, text, layout primitives, and symbolic instructions—into a shared 2D visual latent space. This enables a single flow matching model to generate photorealistic images conditioned on fused visual prompts, eliminating the need for modality-specific decoders or alignment losses.
+| Part | Where | What it does |
+|---|---|---|
+| `SketchRasterizer` | `modules.py` | Draws a list of symbols (`rectangle`, `arrow`, `checkbox`, each with a `bbox` of `[x, y, w, h]` and optional `text`) onto a white 512 by 512 canvas. Text is drawn as a blank rectangle under the shape, not as letters |
+| `VisualPromptEncoder` | `modules.py` | A small convolutional and transformer network that turns the picture into a feature grid (batch, height, width, 256) |
+| `VectorVelocityUNet` | `modules.py` | A U-Net that takes a noisy image, a time and a condition and returns a velocity image |
+| `FlowConditioningInjector` | `modules.py` | A layer that would scale and shift features using the condition. It is created in `api.py` but called nowhere |
+| `ProbabilityPathTracer`, `FlowMatchingLoss` | `modules.py`, `losses.py` | The straight path `x_t = (1 - t) * x0 + t * noise` and the squared error against its velocity, `noise - x0` |
+| `RealSketchLoader` | `datasets.py` | Loads the images in a folder with a flip and a small rotation |
+| `Sketch2ImageGenerator`, `train`, `predict` | `api.py` | A PyTorch Lightning module and two functions around it |
+| `generate` | `cli.py` | Reads a sketch image, samples with a fresh model and writes a PNG |
 
-By learning an isomorphic mapping from non-visual semantics (e.g., "remove grass") into denoisable visual representations, FlowInOne achieves semantic-preserving visual grounding and geometry-aware flow propagation. The system advances research in unified visual representation learning, offering a foundation for future multimodal generative models.
+## Try it
 
----
-
-## Quick Start
+There is nothing to download or train to see the first step. Run from a clone with `src/` on the path. `import sketch2dream` also imports PyTorch Lightning, torchvision and Pillow, which `pyproject.toml` does not list, so install them with the declared dependencies:
 
 ```bash
-pip install flowinone
+git clone https://github.com/Automate-Capture/flowinone.git
+cd flowinone
+pip install torch torchvision pillow numpy pytorch-lightning
+export PYTHONPATH=$PWD/src
 ```
+
+The repository is `flowinone`; the Python package under `src/` is `sketch2dream`. `pyproject.toml` names the project `flowinone` but there is no `flowinone` package directory, so installing the repository with `pip` was not checked.
+
+Draw symbols as a picture:
 
 ```python
-from PIL import GifImagePlugin, AvifImagePlugin
+from sketch2dream.modules import SketchRasterizer
 
-# Load an animated GIF
-gif = GifImagePlugin.GifImageFile("animation.gif")
-print(f"Frames: {gif.n_frames()}, Animated: {gif.is_animated()}")
-
-# Read AVIF image
-avif = AvifImagePlugin.AvifImageFile("image.avif")
-avif.load()
+symbols = [[
+    {"type": "rectangle", "bbox": [100, 50, 200, 150], "text": "tree"},
+    {"type": "arrow", "bbox": [220, 100, 20, 60]},
+]]
+image = SketchRasterizer()(symbols)   # torch tensor, shape (1, 3, 512, 512), values 0 to 1
 ```
 
-## What Can You Do?
+This ran on the CPU and returned a tensor of that shape. A `checkbox` larger than 10 pixels in both directions currently fails with an `IndexError`: the loop that draws the check mark reuses the name `b`, which is also the batch index (`modules.py`, near line 155). The sample in `api.py` contains such a checkbox.
 
-### Feature 1: Multimodal Input Encoding
-Encode heterogeneous inputs (sketches, text, layout) into a shared visual latent space using PIL-based decoders and custom flow propagation.
+The training and sampling entry points exist but are untested here, because they need a GPU or a long run:
 
 ```python
-from PIL import BmpImagePlugin, GbrImagePlugin
+from sketch2dream import train
 
-# Load BMP and GBR files as visual primitives
-bmp = BmpImagePlugin.BmpImageFile("sketch.bmp")
-gbr = GbrImagePlugin.GbrImageFile("brush.gbr")
-# These are processed into the shared latent space
+train({"data_dir": "./images", "batch_size": 8, "max_epochs": 10, "accelerator": "cpu"})
 ```
 
-### Feature 2: Flow Matching on Unified Visual Prompts
-Generate photorealistic images from fused visual prompts using a single flow matching model, without modality-specific pipelines.
+`train()` reads `data_dir` (required), `batch_size` (required), `lr` (default 1e-4), `max_epochs` (default 100) and `accelerator` (default `"gpu"`). It trains on the images in the folder as targets and as inputs to the encoder.
 
-```python
-from PIL import DcxImagePlugin, FpxImageFile
-
-# Multi-page DCX file as layout input
-dcx = DcxImagePlugin.DcxImageFile("layout.dcx")
-frame_count = dcx.tell()
-dcx.seek(1)  # Navigate layout frames
-```
-
-## Architecture
-
-FlowInOne uses PIL’s modular image plugin system to ingest and decode diverse input formats into a unified tensor representation. Each input modality (e.g., sketch, text, layout) is processed through its respective `ImageFile` subclass (e.g., `GifImageFile`, `AvifImageFile`) into a common 2D latent space.
-
-This latent space is then used to condition a single flow matching model that generates target images. The architecture avoids modality-specific decoders by projecting all inputs into a shared, denoisable visual domain where flow propagation respects both geometry and semantics.
-
-```mermaid
-graph LR
-    A[Sketch] -->|BmpImageFile| D[Visual Latent Space]
-    B[Text] -->|GdImageFile| D
-    C[Layout] -->|DcxImageFile| D
-    D --> E[Flow Matching Model]
-    E --> F[Photorealistic Output]
-```
-
-## API Reference
-
-Key classes from the PIL plugin ecosystem used in FlowInOne:
-
-```python
-class GifImagePlugin.GifImageFile(ImageFile.ImageFile)
-def n_frames(self) -> int
-def is_animated(self) -> bool
-def data(self) -> bytes | None
-```
-
-```python
-class AvifImagePlugin.AvifImageFile(ImageFile.ImageFile)
-def load(self) -> Image.core.PixelAccess | None
-def seek(self, frame: int) -> None
-```
-
-```python
-class DcxImagePlugin.DcxImageFile(PcxImageFile)
-def seek(self, frame: int) -> None
-def tell(self) -> int
-```
-
-```python
-class GdImageFile.GdImageFile(ImageFile.ImageFile)
-@staticmethod
-def open(fp: StrOrBytesPath | IO[bytes], mode: str = "r") -> GdImageFile
-```
-
-```python
-class ContainerIO.ContainerIO(IO[AnyStr])
-def read(self, n: int = -1) -> AnyStr
-def seek(self, offset: int, mode: int = io.SEEK_SET) -> int
-def write(self, b: AnyStr) -> NoReturn
-```
-
-## Research Background
-
-FlowInOne is inspired by recent advances in flow matching and multimodal representation learning. It builds on the idea of semantic-to-visual isomorphism, where non-visual instructions are mapped into a denoisable visual latent space compatible with diffusion-like generation.
-
-While similar in spirit to models like FLUX and Stable Diffusion, FlowInOne eliminates modality-specific components by using visual encoding as a universal interface. This approach draws from research on perceptual alignment, neural rendering, and unified latent spaces.
-
-- [Flow Matching for Generative Modeling](https://arxiv.org/abs/2210.02747)
-- [Latent Diffusion Models](https://arxiv.org/abs/2112.10752)
-- [Perceptual Image-Text Alignment](https://arxiv.org/abs/1803.08024)
-
-## Testing
-
-FlowInOne includes 1195 test files ensuring robustness across input modalities and edge cases in image decoding and latent projection. Tests are located in the GitHub repository under `/tests`.
-
-Run tests locally:
 ```bash
-pytest tests/
+python -m sketch2dream.cli --input_sketch sketch.png --output_image out.png
 ```
+
+`--ckpt` is accepted but the checkpoint is never loaded: `generate()` and `predict()` build new, untrained networks, so their output is not a trained model's.
+
+## What is and is not working
+
+- **The condition is not used.** `VectorVelocityUNet.forward(x, t, cond)` does not read `cond`, and `FlowConditioningInjector` is never called. As written, training and sampling are unconditional: the encoder receives no gradient and the sketch cannot affect the output.
+- **No weights, no data, no evaluation code.** Nothing in the repository trains or scores a model. The paper (`paper/FlowInOne-Young2026.pdf`, source `paper/main.tex`) reports an FID of 18.7 on a synthetic multimodal dataset; no dataset, checkpoint or FID script is in the repository, so that number is not reproduced here.
+- **Two code trees.** `src/` also holds an earlier set of modules (`vpe.py`, `cmvm.py`, `visual_codec.py`, `fmg.py`, `unified_vision.py`, `joint_training_orchestrator.py`, `layout_parser.py`, `differentiable_rasterizer.py`, `dataset_pipeline.py`, `cli.py`). They are not connected to `sketch2dream`: `UnifiedModel` in `unified_vision.py` sets its encoder and generator to `None`, and the `train_cli` in `src/cli.py` prints that its training loop is a placeholder. The `bin/` scripts and `setup.py` refer to a `unified_vision.cli` module that does not exist.
+- `tests/` holds 33 test functions across six files. Whether they pass was not checked.
+
+## Background
+
+The repository's own write-up is the paper above; the [research page](https://automate-capture.github.io/flowinone/research/) has the longer argument. The repository does not name an external paper that it implements. For the method the code uses, see [Flow Matching for Generative Modeling](https://arxiv.org/abs/2210.02747) (Lipman et al.) and [High-Resolution Image Synthesis with Latent Diffusion Models](https://arxiv.org/abs/2112.10752) (Rombach et al.) as general background; the code is not an implementation of either.
+
+This is one of the organisation's experimental implementations. Published code alone does not establish independent reproduction or production readiness.
+
+The `.worktrees/` folder holds checked-in, partial copies of files from issue-numbered work branches; it is not part of the code described above.
 
 ## Contributing
 
-Contributions are welcome! Please open issues or PRs on [GitHub](https://github.com/Automate-Capture/flowinone). Ensure all new code includes tests and adheres to the existing API patterns.
+Open an issue or a pull request on [GitHub](https://github.com/Automate-Capture/flowinone). See also [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Citation
 
@@ -154,4 +108,4 @@ Contributions are welcome! Please open issues or PRs on [GitHub](https://github.
 
 ## License
 
-MIT – see [LICENSE](https://github.com/Automate-Capture/flowinone/blob/master/LICENSE) for details.
+MIT. See [LICENSE](LICENSE).
