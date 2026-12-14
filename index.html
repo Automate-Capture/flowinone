@@ -6,7 +6,7 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Unified image-to-image generation via multimodal flow matching.">
+        <meta name="description" content="Experimental PyTorch code that draws symbols and text as a picture and gives the picture to a flow-matching image generator.">
       
       
         <meta name="author" content="Andrew Young">
@@ -452,43 +452,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#multimodal-visual-encoding" class="md-nav__link">
+  <a href="#what-exists" class="md-nav__link">
     <span class="md-ellipsis">
       
-        🖌️ Multimodal Visual Encoding
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#geometry-aware-flow-matching" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        🔄 Geometry-Aware Flow Matching
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#unified-latent-space" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        🧩 Unified Latent Space
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#end-to-end-generation" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        🚀 End-to-End Generation
+        What exists
       
     </span>
   </a>
@@ -753,43 +720,10 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
-  <a href="#multimodal-visual-encoding" class="md-nav__link">
+  <a href="#what-exists" class="md-nav__link">
     <span class="md-ellipsis">
       
-        🖌️ Multimodal Visual Encoding
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#geometry-aware-flow-matching" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        🔄 Geometry-Aware Flow Matching
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#unified-latent-space" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        🧩 Unified Latent Space
-      
-    </span>
-  </a>
-  
-</li>
-      
-        <li class="md-nav__item">
-  <a href="#end-to-end-generation" class="md-nav__link">
-    <span class="md-ellipsis">
-      
-        🚀 End-to-End Generation
+        What exists
       
     </span>
   </a>
@@ -817,37 +751,40 @@
 
 
 <h1 id="flowinone">FlowInOne<a class="headerlink" href="#flowinone" title="Permanent link">&para;</a></h1>
-<p>::: { .text-center }
-<strong>Unified image-to-image generation via multimodal flow matching</strong><br />
-Seamlessly fuse sketches, text, layouts, and symbols into photorealistic images with a single flow model.
-:::</p>
-<p><br></p>
-<p>:::: {.grid .grid-3}
-::: {.card}</p>
-<h3 id="multimodal-visual-encoding">🖌️ Multimodal Visual Encoding<a class="headerlink" href="#multimodal-visual-encoding" title="Permanent link">&para;</a></h3>
-<p>Encode freehand sketches, handwritten text, layout primitives, and symbolic instructions into a shared 2D visual latent space—preserving semantics and spatial structure without modality-specific decoders.
-:::</p>
-<p>::: {.card}</p>
-<h3 id="geometry-aware-flow-matching">🔄 Geometry-Aware Flow Matching<a class="headerlink" href="#geometry-aware-flow-matching" title="Permanent link">&para;</a></h3>
-<p>Leverage geometry-preserving flow dynamics to generate high-fidelity images with accurate spatial alignment and structural coherence from fused visual prompts.
-:::</p>
-<p>::: {.card}</p>
-<h3 id="unified-latent-space">🧩 Unified Latent Space<a class="headerlink" href="#unified-latent-space" title="Permanent link">&para;</a></h3>
-<p>Train a single denoisable latent space that supports diverse input modalities, eliminating the need for alignment losses or separate conditioning pathways.
-:::</p>
-<p>::: {.card}</p>
-<h3 id="end-to-end-generation">🚀 End-to-End Generation<a class="headerlink" href="#end-to-end-generation" title="Permanent link">&para;</a></h3>
-<p>Generate photorealistic target images directly from multimodal visual prompts—no cascaded models, no post-processing, no compromise on quality.
-:::
-::::</p>
-<p><br></p>
-<p>::: {.grid .grid-2}
-<div class="language-bash highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>pip<span class="w"> </span>install<span class="w"> </span>flowinone
-</code></pre></div>
-:::
-::: { .text-center }
-<a class="md-button md-button--primary" href="getting-started.md">Get Started →</a>
-:::</p>
+<p>FlowInOne is PyTorch code for generating images from sketch-like inputs. Every input, including symbols and text, is first drawn as a picture, and a flow-matching image generator then works from that picture.</p>
+<div class="admonition warning">
+<p class="admonition-title">Status</p>
+<p>This is an experimental implementation, run from a clone of the repository. It has no trained weights, no dataset and no recorded results, so nothing has been generated with it. In the current code the generator network (<code>VectorVelocityUNet</code>) raises a <code>RuntimeError</code> in its forward pass, so training, sampling, <code>predict</code> and the command-line tool do not run. The paper in <code>paper/</code> reports a result that the repository cannot reproduce.</p>
+</div>
+<p><img alt="The sketch2dream package turns a list of symbols into a drawn picture with SketchRasterizer, encodes it with VisualPromptEncoder, and generates an image from noise with VectorVelocityUNet in 50 flow-matching steps." src="assets/figures/sketch-to-image-light.svg" width="792" /></p>
+<h2 id="what-exists">What exists<a class="headerlink" href="#what-exists" title="Permanent link">&para;</a></h2>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>SketchRasterizer</code> draws <code>rectangle</code>, <code>arrow</code> and <code>checkbox</code> symbols on a white 512 by 512 canvas</td>
+<td>Runs on the CPU. Text is drawn as a blank rectangle, not as letters</td>
+</tr>
+<tr>
+<td><code>VisualPromptEncoder</code> turns the picture into a feature grid</td>
+<td>Runs</td>
+</tr>
+<tr>
+<td><code>VectorVelocityUNet</code> predicts a velocity image</td>
+<td>Fails in its forward pass; it also ignores the condition</td>
+</tr>
+<tr>
+<td>Training (<code>train</code>), sampling (<code>predict</code>, the CLI)</td>
+<td>Cannot run until the U-Net is fixed; no checkpoint is ever loaded</td>
+</tr>
+</tbody>
+</table>
+<p>See <a href="architecture/">Architecture</a> for how the parts connect, <a href="getting-started/installation/">Installation</a> and <a href="getting-started/quick-start/">Quick Start</a> to run the part that works, and <a href="research/">Research</a> for the idea and its limits.</p>
 
 
 
