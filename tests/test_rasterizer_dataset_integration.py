@@ -3,10 +3,6 @@ import os
 import tempfile
 from PIL import Image
 
-# Fix module import path
-import sys
-sys.path.insert(0, "/media/lumi-node/Storage2/research-radar/lab_builds/hfpaper-2604.06757/src")
-
 from sketch2dream.modules import SketchRasterizer
 from sketch2dream.datasets import RealSketchLoader
 

@@ -151,8 +151,8 @@ class SketchRasterizer(nn.Module):
                         check_start = torch.tensor([cx+5, cy+ch/2], device=device)
                         check_turn = torch.tensor([cx+cw/2, cy+ch-5], device=device)
                         check_end = torch.tensor([cx+cw-5, cy+5], device=device)
-                        for a, b in [(check_start, check_turn), (check_turn, check_end)]:
-                            line_mask = self._draw_line(a, b, width=3.0, color=0)
+                        for seg_start, seg_end in [(check_start, check_turn), (check_turn, check_end)]:
+                            line_mask = self._draw_line(seg_start, seg_end, width=3.0, color=0)
                             canvas[b, :, :, :] *= (1 - line_mask).unsqueeze(0)
 
         return canvas

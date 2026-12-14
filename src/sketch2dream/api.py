@@ -90,7 +90,7 @@ def train(config: Dict[str, Any]):
         batch_size=config["batch_size"]
     )
     
-    dataset = RealSketchLoader(data_dir=config["data_dir"], image_size=512)
+    dataset = RealSketchLoader(root_dir=config["data_dir"], image_size=512)
     dataloader = torch.utils.data.DataLoader(
         dataset,
         batch_size=config["batch_size"],

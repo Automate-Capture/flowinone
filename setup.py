@@ -6,7 +6,7 @@ setup(
     description="Unified visual representation system for multimodal generation",
     packages=find_packages(where="src"),
     package_dir={"": "src"},
-    python_requires=">=3.9",
+    python_requires=">=3.10",
     install_requires=[
         "torch>=2.0",
         "torchvision",

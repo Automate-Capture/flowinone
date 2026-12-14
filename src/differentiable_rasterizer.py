@@ -25,15 +25,19 @@ class DifferentiableRasterizer(nn.Module):
         """
         Render soft masks for characters.
         Args:
-            char_positions: (N, 2) tensor of normalized character coordinates
+            char_positions: (B, N, 2) or (N, 2) tensor of normalized character coordinates
             char_embeddings: ignored (position-only in this version)
         Returns:
-            (H, W) soft mask
+            (B, H, W) soft mask
         """
-        distances = signed_distance_transform(self.grid_coords, char_positions)
+        if char_positions.dim() == 2:
+            char_positions = char_positions.unsqueeze(0)
+        batch = char_positions.shape[0]
+        coords = self.grid_coords.unsqueeze(0).expand(batch, -1, -1)  # (B, H*W, 2)
+        distances = signed_distance_transform(coords, char_positions)  # (B, H*W, N)
         # Signed distance function with learnable parameters
         mask = torch.sigmoid(
             (self.stroke_width - distances.abs()) / self.blur_radius
         )
-        mask = mask.max(dim=1, keepdim=True)[0]  # Max over characters
-        return mask.view(1, self.img_size, self.img_size)
+        mask = mask.max(dim=2)[0]  # Max over characters -> (B, H*W)
+        return mask.view(batch, self.img_size, self.img_size)

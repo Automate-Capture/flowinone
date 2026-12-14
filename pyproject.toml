@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "flowinone"
 version = "0.1.0"
-description = "Unified image-to-image generation via multimodal flow matching."
+description = "Experimental PyTorch code that draws symbols as a picture and feeds it to a flow-matching generator. The generator does not run yet and there are no trained weights."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
@@ -28,6 +28,9 @@ dependencies = [
     "requests>=2.28",
     "rich>=13.0",
     "torch>=2.0",
+    "torchvision",
+    "pillow",
+    "pytorch-lightning",
     "transformers>=4.30",
 ]
 
@@ -41,6 +44,9 @@ docs = [
     "mkdocs-material>=9.5",
     "pymdown-extensions>=10.0",
 ]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sketch2dream"]
 
 [project.urls]
 Homepage = "https://github.com/Automate-Capture/flowinone"
