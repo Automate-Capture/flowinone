@@ -29,7 +29,7 @@ export PYTHONPATH=$PWD/src
 python -m pytest
 ```
 
-The suite takes about five minutes on a CPU, mostly in the tests that build the 512 by 512 encoder. Four tests that need a working U-Net are marked as expected failures.
+The suite took about 37 seconds on a CPU with 2 threads (31 passed, 4 expected failures). Four tests that need a working U-Net are marked as expected failures.
 
 ## Requirements
 
