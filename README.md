@@ -89,8 +89,6 @@ The repository's own write-up is the paper above; the [research page](https://au
 
 This is one of the organisation's experimental implementations. Published code alone does not establish independent reproduction or production readiness.
 
-The `.worktrees/` folder holds checked-in, partial copies of files from issue-numbered work branches; it is not part of the code described above.
-
 ## Contributing
 
 Open an issue or a pull request on [GitHub](https://github.com/Automate-Capture/flowinone). See also [CONTRIBUTING.md](CONTRIBUTING.md).
