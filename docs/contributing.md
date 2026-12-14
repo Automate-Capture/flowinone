@@ -1,7 +1,5 @@
 # Contributing
 
-Thank you for your interest in contributing to FlowInOne!
-
 ## Development Setup
 
 ```bash
@@ -13,13 +11,12 @@ pip install -e ".[dev]"
 ## Running Tests
 
 ```bash
-pytest tests/
+python -m pytest
 ```
 
 ## Code Style
 
 - Follow PEP 8 conventions
-- Add type hints to all function signatures
 - Write docstrings (Google style) for public functions
 - Include unit tests for new functionality
 
@@ -28,7 +25,7 @@ pytest tests/
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/your-feature`)
 3. Make your changes with tests
-4. Run the test suite: `pytest tests/`
+4. Run the test suite: `python -m pytest`
 5. Commit with a descriptive message
 6. Push and open a Pull Request
 

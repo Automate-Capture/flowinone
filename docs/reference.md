@@ -1,288 +1,52 @@
-# FlowInOne API Reference
+# API Reference
 
-This document provides a reference for the actual API functions and classes available in the specified modules of the Pillow (PIL) library, as used in the context of FlowInOne. Only documented entities are included—no additional functions or classes have been invented.
+Everything below is in the `sketch2dream` package (`src/sketch2dream/`). Status notes come from running the code.
 
----
+## `sketch2dream.modules`
 
-## `.venv/lib/python3.13/site-packages/PIL/AvifImagePlugin.py`
+### `SketchRasterizer(image_size=512, num_channels=3)`
+`forward(symbols)` takes a list of lists of dicts (a batch of symbol lists) and returns a `(B, 3, 512, 512)` tensor on a white background. A symbol is `{"type": "rectangle" | "arrow" | "checkbox", "bbox": [x, y, w, h], "text": optional str}`. A dict with a `label` key is also drawn as a rectangle. `text` is drawn as a blank rectangle below the symbol.
 
-### `get_codec_version(codec_name: str) -> str | None`
-Returns the version string of the specified AVIF codec if available, or `None` otherwise. Used to check codec support.
+### `VisualPromptEncoder(out_features=256, image_size=512)`
+`forward(x)` takes `(B, 3, H, W)` and returns `(B, H, W, 256)`.
 
-**Example:**
-```python
-version = get_codec_version("libavif")
-print(version)  # e.g., "0.9.1"
-```
+### `VectorVelocityUNet(in_channels=3, out_channels=3, base_channels=128, num_scales=4)`
+`forward(x, t, cond)` is meant to return a velocity image of the shape of `x`. It does not read `cond`, and it currently raises `RuntimeError` (see [Architecture](architecture.md#known-defects)).
 
-### `class AvifImageFile(ImageFile.ImageFile)`
-Represents an AVIF image file. Inherits from `ImageFile.ImageFile` and supports standard PIL image operations.
+### `FlowConditioningInjector(num_channels)`
+`forward(x, cond)` returns `x * (1 + gamma) + beta`, with `gamma` and `beta` computed from `cond` of shape `(B, H, W, 256)`. Nothing calls it.
 
-#### `seek(self, frame: int) -> None`
-Moves to the given frame (page) in a multi-frame AVIF file.
+### `ProbabilityPathTracer`
+`forward(x0, x1, t)` returns `(1 - t) * x0 + t * x1`.
 
-**Example:**
-```python
-image = AvifImageFile("animation.avif")
-image.seek(1)  # Go to second frame
-```
+### `TextRenderer`, `VisualReprogrammer`
+`TextRenderer(style_dim=256)` is an untrained decoder that turns characters into 64 by 512 images. `VisualReprogrammer` passes symbols to a `SketchRasterizer`.
 
-#### `load(self) -> Image.core.PixelAccess | None`
-Decodes and loads pixel data from the current frame.
+## `sketch2dream.losses`
 
-**Example:**
-```python
-pixels = image.load()
-print(pixels[0, 0])  # Access first pixel
-```
+### `FlowMatchingLoss(num_steps=1000)`
+`forward(model, x0, cond)` draws noise `x1` and a random time `t`, builds `x_t`, and returns the mean squared error between `model(x_t, t, cond)` and `x1 - x0`.
 
----
+## `sketch2dream.datasets`
 
-## `.venv/lib/python3.13/site-packages/PIL/BdfFontFile.py`
+### `RealSketchLoader(root_dir, image_size=256, seed=42)`
+A dataset over the `.png`, `.jpg`, `.jpeg`, `.bmp` and `.tiff` files directly inside `root_dir`. Items are `(3, image_size, image_size)` float tensors with a random flip and a rotation of up to 5 degrees. The seed is reset on every item, so the augmentation is the same each time.
 
-### `bdf_char(data: bytes) -> tuple[int, int, int, int, bytes]`
-Parses a single BDF character definition from raw byte data and returns its dimensions, offset, and bitmap.
+### `DualPathAugmentor`
+A placeholder that alternates between a real dataset and a generator function.
 
-**Example:**
-```python
-char_data = b"STARTCHAR charname..."
-width, height, dx, dy, bitmap = bdf_char(char_data)
-```
+## `sketch2dream.api`
 
-### `class BdfFontFile(FontFile.FontFile)`
-Parses and represents a BDF (Bitmap Distribution Format) font file.
+### `Sketch2ImageGenerator(lr=1e-4, image_size=512, batch_size=16)`
+A PyTorch Lightning module holding the encoder, U-Net, injector and loss. `training_step` encodes the batch and calls the loss; it fails because the U-Net fails.
 
-**Example:**
-```python
-with open("font.bdf", "rb") as f:
-    font = BdfFontFile(f)
-```
+### `train(config)`
+`config` keys: `data_dir` (required), `batch_size` (required), `lr` (default `1e-4`), `max_epochs` (default 100), `accelerator` (default `"gpu"`). It builds a `RealSketchLoader` on `data_dir` and fits the module with a Lightning `Trainer`.
 
----
+### `predict(image)`
+Takes an `(H, W, 3)` array and returns a float array in `[0, 1]`. It builds a new untrained model on each call.
 
-## `.venv/lib/python3.13/site-packages/PIL/BlpImagePlugin.py`
+## `sketch2dream.cli`
 
-### `class Format(IntEnum)`
-Enumeration of BLP container formats (e.g., BLP1, BLP2).
-
-### `class Encoding(IntEnum)`
-Enumeration of texture encodings used in BLP files (e.g., DXT1, DXT3).
-
-### `class AlphaEncoding(IntEnum)`
-Enumeration of alpha channel encoding methods in BLP.
-
-### `unpack_565(i: int) -> tuple[int, int, int]`
-Converts a 16-bit RGB565 value into an `(r, g, b)` tuple.
-
-**Example:**
-```python
-r, g, b = unpack_565(0b1111100000011111)
-```
-
-### `decode_dxt1(data: bytes, w: int, h: int) -> bytearray`
-Decodes DXT1-compressed texture data into raw RGB bytes.
-
-**Example:**
-```python
-rgb_data = decode_dxt1(compressed_bytes, 64, 64)
-```
-
-### `decode_dxt3(data: bytes) -> tuple[bytearray, bytearray, bytearray, bytearray]`
-Decodes DXT3-compressed data into four component bytearrays (RGBA).
-
-**Example:**
-```python
-r, g, b, a = decode_dxt3(dxt3_bytes)
-```
-
----
-
-## `.venv/lib/python3.13/site-packages/PIL/BmpImagePlugin.py`
-
-### `class BmpImageFile(ImageFile.ImageFile)`
-Implements support for BMP image files. Handles loading and parsing of BMP headers and pixel data.
-
-**Example:**
-```python
-image = BmpImageFile("image.bmp")
-image.load()
-```
-
----
-
-## `.venv/lib/python3.13/site-packages/PIL/BufrStubImagePlugin.py`
-
-### `register_handler(handler: ImageFile.StubHandler | None) -> None`
-Registers or unregisters a handler for BUFR file stubs (used for lazy loading).
-
-**Example:**
-```python
-register_handler(None)  # Unregister current handler
-```
-
-### `class BufrStubImageFile(ImageFile.StubImageFile)`
-Stub class for BUFR meteorological data files; defers actual decoding until load time.
-
-**Example:**
-```python
-stub = BufrStubImageFile("data.bufr")
-```
-
----
-
-## `.venv/lib/python3.13/site-packages/PIL/ContainerIO.py`
-
-### `class ContainerIO(IO[AnyStr])`
-A file-like wrapper around in-memory data (e.g., bytes or strings), allowing it to be used as a stream.
-
-#### `isatty(self) -> bool`
-Returns `False`. Indicates this is not a TTY device.
-
-#### `seekable(self) -> bool`
-Returns `True` if the underlying buffer supports seeking.
-
-#### `seek(self, offset: int, mode: int = io.SEEK_SET) -> int`
-Moves the read/write pointer within the buffer.
-
-**Example:**
-```python
-io_obj = ContainerIO(b"hello world")
-io_obj.seek(6)
-```
-
-#### `tell(self) -> int`
-Returns current position in the stream.
-
-#### `readable(self) -> bool`
-Returns `True` if the stream can be read.
-
-#### `read(self, n: int = -1) -> AnyStr`
-Reads up to `n` bytes from the stream.
-
-#### `readline(self, n: int = -1) -> AnyStr`
-Reads a single line from the stream.
-
-#### `readlines(self, n: int | None = -1) -> list[AnyStr]`
-Reads all lines into a list.
-
-#### `writable(self) -> bool`
-Returns `True` if the stream supports writing.
-
-#### `write(self, b: AnyStr) -> NoReturn`
-Raises an error—writing is not supported.
-
-#### `writelines(self, lines: Iterable[AnyStr]) -> NoReturn`
-Raises an error—writing is not supported.
-
-#### `truncate(self, size: int | None = None) -> int`
-Truncates the underlying buffer to the given size.
-
-#### `fileno(self) -> int`
-Raises `OSError`—no file descriptor is available.
-
-#### `flush(self) -> None`
-No-op. Included for file interface compatibility.
-
----
-
-## `.venv/lib/python3.13/site-packages/PIL/CurImagePlugin.py`
-
-### `class CurImageFile(BmpImagePlugin.BmpImageFile)`
-Implements support for Windows `.cur` cursor files, including hotspot information.
-
-**Example:**
-```python
-cursor = CurImageFile("icon.cur")
-cursor.load()
-```
-
----
-
-## `.venv/lib/python3.13/site-packages/PIL/DcxImagePlugin.py`
-
-### `class DcxImageFile(PcxImageFile)`
-Handles DCX (multi-page PCX) image files.
-
-#### `seek(self, frame: int) -> None`
-Selects the specified sub-image (frame) in the DCX file.
-
-**Example:**
-```python
-dcx = DcxImageFile("pages.dcx")
-dcx.seek(2)  # Load third page
-```
-
-#### `tell(self) -> int`
-Returns the index of the current frame.
-
-**Example:**
-```python
-index = dcx.tell()
-```
-
----
-
-## `.venv/lib/python3.13/site-packages/PIL/DdsImagePlugin.py`
-
-### `class DDSD(IntFlag)`
-Flags indicating which fields are present in a DDS header (e.g., width, height, pitch).
-
-### `class DDSCAPS(IntFlag)`
-Legacy DirectDraw surface capabilities flags.
-
-### `class DDSCAPS2(IntFlag)`
-Extended surface capabilities (e.g., texture, cube map).
-
-### `class DDPF(IntFlag)`
-Pixel format flags (e.g., RGB, YUV, alpha).
-
-### `class DXGI_FORMAT(IntEnum)`
-Enumeration of DXGI texture formats used in DDS files.
-
----
-
-## `.venv/lib/python3.13/site-packages/PIL/EpsImagePlugin.py`
-
-### `has_ghostscript() -> bool`
-Checks whether Ghostscript is available on the system for EPS rendering.
-
-**Example:**
-```python
-if has_ghostscript():
-    print("Ghostscript is available")
-```
-
-### `Ghostscript(
-    command: list[str],
-    stdin: bytes | None = None,
-) -> tuple[int, bytes, bytes]`
-Executes a Ghostscript command and returns the exit code, stdout, and stderr.
-
-**Example:**
-```python
-return_code, out, err = Ghostscript(["gs", "-version"])
-```
-
----
-
-## `.venv/lib/python3.13/site-packages/PIL/ExifTags.py`
-
-### `class Base(IntEnum)`
-Base class for EXIF tag enumerations. Not used directly.
-
----
-
-## `.venv/lib/python3.13/site-packages/PIL/FitsImagePlugin.py`
-
-### `class FitsImageFile(ImageFile.ImageFile)`
-Implements support for FITS (Flexible Image Transport System) astronomical image files.
-
-**Example:**
-```python
-fits_image = FitsImageFile("image.fits")
-```
-
-### `class FitsGzipDecoder(ImageFile.PyDecoder)`
-
-#### `decode(self, buffer: bytes | Image.SupportsArrayInterface) -> tuple[int, int]`
-Decodes a block of gzipped
+### `generate(input_sketch, output_image, ckpt_path="last.ckpt", image_size=512)`
+Run as `python -m sketch2dream.cli --input_sketch IN --output_image OUT [--ckpt PATH]`. `--ckpt` is accepted but never loaded.

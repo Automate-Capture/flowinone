@@ -1,45 +1,24 @@
 ---
 title: FlowInOne
-description: Unified image-to-image generation via multimodal flow matching.
+description: Experimental PyTorch code that draws symbols and text as a picture and gives the picture to a flow-matching image generator.
 ---
 
 # FlowInOne
-::: { .text-center }
-**Unified image-to-image generation via multimodal flow matching**  
-Seamlessly fuse sketches, text, layouts, and symbols into photorealistic images with a single flow model.
-:::
 
-<br>
+FlowInOne is PyTorch code for generating images from sketch-like inputs. Every input, including symbols and text, is first drawn as a picture, and a flow-matching image generator then works from that picture.
 
-:::: {.grid .grid-3}
-::: {.card}
-### 🖌️ Multimodal Visual Encoding
-Encode freehand sketches, handwritten text, layout primitives, and symbolic instructions into a shared 2D visual latent space—preserving semantics and spatial structure without modality-specific decoders.
-:::
+!!! warning "Status"
+    This is an experimental implementation, run from a clone of the repository. It has no trained weights, no dataset and no recorded results, so nothing has been generated with it. In the current code the generator network (`VectorVelocityUNet`) raises a `RuntimeError` in its forward pass, so training, sampling, `predict` and the command-line tool do not run. The paper in `paper/` reports a result that the repository cannot reproduce.
 
-::: {.card}
-### 🔄 Geometry-Aware Flow Matching
-Leverage geometry-preserving flow dynamics to generate high-fidelity images with accurate spatial alignment and structural coherence from fused visual prompts.
-:::
+![The sketch2dream package turns a list of symbols into a drawn picture with SketchRasterizer, encodes it with VisualPromptEncoder, and generates an image from noise with VectorVelocityUNet in 50 flow-matching steps.](assets/figures/sketch-to-image-light.svg){ width="792" }
 
-::: {.card}
-### 🧩 Unified Latent Space
-Train a single denoisable latent space that supports diverse input modalities, eliminating the need for alignment losses or separate conditioning pathways.
-:::
+## What exists
 
-::: {.card}
-### 🚀 End-to-End Generation
-Generate photorealistic target images directly from multimodal visual prompts—no cascaded models, no post-processing, no compromise on quality.
-:::
-::::
+| Part | Status |
+|---|---|
+| `SketchRasterizer` draws `rectangle`, `arrow` and `checkbox` symbols on a white 512 by 512 canvas | Runs on the CPU. Text is drawn as a blank rectangle, not as letters |
+| `VisualPromptEncoder` turns the picture into a feature grid | Runs |
+| `VectorVelocityUNet` predicts a velocity image | Fails in its forward pass; it also ignores the condition |
+| Training (`train`), sampling (`predict`, the CLI) | Cannot run until the U-Net is fixed; no checkpoint is ever loaded |
 
-<br>
-
-::: {.grid .grid-2}
-```bash
-pip install flowinone
-```
-:::
-::: { .text-center }
-[Get Started →](getting-started.md){ .md-button .md-button--primary }
-:::
+See [Architecture](architecture.md) for how the parts connect, [Installation](getting-started/installation.md) and [Quick Start](getting-started/quick-start.md) to run the part that works, and [Research](research.md) for the idea and its limits.

@@ -8,7 +8,7 @@
 
 FlowInOne is PyTorch code for generating images from sketch-like inputs by first drawing every input, including symbols and text, as a picture and then running a flow-matching image generator on that picture.
 
-**Status:** an experimental implementation, run from a clone of the repository. It has no trained weights, no dataset and no recorded results, so nothing has been generated with it here. In the code, the generator ignores the encoded picture it is given (details below). The paper in `paper/` reports a result; the repository does not contain what would be needed to check it.
+**Status:** an experimental implementation, run from a clone of the repository. It has no trained weights, no dataset and no recorded results, so nothing has been generated with it here. In the code, the generator network raises an error when called and would ignore the encoded picture if it ran (details below). The paper in `paper/` reports a result; the repository does not contain what would be needed to check it.
 
 <p align="center">
   <picture>
@@ -43,7 +43,7 @@ pip install torch torchvision pillow numpy pytorch-lightning
 export PYTHONPATH=$PWD/src
 ```
 
-The repository is `flowinone`; the Python package under `src/` is `sketch2dream`. `pyproject.toml` names the project `flowinone` but there is no `flowinone` package directory, so installing the repository with `pip` was not checked.
+The repository is `flowinone`; the Python package under `src/` is `sketch2dream`. `pyproject.toml` names the project `flowinone` and builds the `src/sketch2dream` package, so `pip install -e ".[dev]"` from the clone also works; the `PYTHONPATH` line above is the lighter alternative.
 
 Draw symbols as a picture:
 
@@ -57,9 +57,9 @@ symbols = [[
 image = SketchRasterizer()(symbols)   # torch tensor, shape (1, 3, 512, 512), values 0 to 1
 ```
 
-This ran on the CPU and returned a tensor of that shape. A `checkbox` larger than 10 pixels in both directions currently fails with an `IndexError`: the loop that draws the check mark reuses the name `b`, which is also the batch index (`modules.py`, near line 155). The sample in `api.py` contains such a checkbox.
+This ran on the CPU and returned a tensor of that shape. A `checkbox` larger than 10 pixels in both directions used to fail with an `IndexError` (the check-mark loop reused the batch index name `b`); that is fixed and covered by `tests/test_modules.py`.
 
-The training and sampling entry points exist but are untested here, because they need a GPU or a long run:
+The training and sampling entry points exist but do not run, because `VectorVelocityUNet.forward` raises a `RuntimeError` (see below):
 
 ```python
 from sketch2dream import train
@@ -77,10 +77,11 @@ python -m sketch2dream.cli --input_sketch sketch.png --output_image out.png
 
 ## What is and is not working
 
-- **The condition is not used.** `VectorVelocityUNet.forward(x, t, cond)` does not read `cond`, and `FlowConditioningInjector` is never called. As written, training and sampling are unconditional: the encoder receives no gradient and the sketch cannot affect the output.
+- **The generator network does not run.** `VectorVelocityUNet.forward` fails with `RuntimeError: The size of tensor a (128) must match the size of tensor b (3)`: its time embedding has `in_channels` (3) channels and is added to feature maps with 128 or more. Past that line, its decoder upsamples although its encoder never downsamples, so the skip connections do not match. `Sketch2ImageGenerator.training_step`, `predict` and `python -m sketch2dream.cli` all call it and fail. Checked on the CPU with a 64 by 64 input and with the full 512 by 512 command-line run.
+- **The condition is not used.** `VectorVelocityUNet.forward(x, t, cond)` does not read `cond`, and `FlowConditioningInjector` is never called. Once the network runs, training and sampling would be unconditional: the encoder would receive no gradient and the sketch could not affect the output.
 - **No weights, no data, no evaluation code.** Nothing in the repository trains or scores a model. The paper (`paper/FlowInOne-Young2026.pdf`, source `paper/main.tex`) reports an FID of 18.7 on a synthetic multimodal dataset; no dataset, checkpoint or FID script is in the repository, so that number is not reproduced here.
 - **Two code trees.** `src/` also holds an earlier set of modules (`vpe.py`, `cmvm.py`, `visual_codec.py`, `fmg.py`, `unified_vision.py`, `joint_training_orchestrator.py`, `layout_parser.py`, `differentiable_rasterizer.py`, `dataset_pipeline.py`, `cli.py`). They are not connected to `sketch2dream`: `UnifiedModel` in `unified_vision.py` sets its encoder and generator to `None`, and the `train_cli` in `src/cli.py` prints that its training loop is a placeholder. The `bin/` scripts and `setup.py` refer to a `unified_vision.cli` module that does not exist.
-- `tests/` holds 33 test functions across six files. Whether they pass was not checked.
+- `tests/` holds 36 test functions across six files. On Python 3.12 (CPU), the suite takes about four minutes; four tests that need a working U-Net are marked as expected failures (`xfail`) with the reason. CI runs the suite on Python 3.10 and 3.12.
 
 ## Background
 
