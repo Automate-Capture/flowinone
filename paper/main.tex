@@ -16,78 +16,53 @@
 \maketitle
 
 \begin{abstract}
-We present FlowInOne, a unified framework for multimodal image generation that encodes diverse inputs—sketches, handwritten text, layout primitives, and symbolic instructions—into a shared 2D visual latent space. By transforming all modalities into a denoisable image-like representation, FlowInOne enables a single flow matching model to generate photorealistic outputs using only visual conditioning, eliminating the need for modality-specific decoders or alignment losses. Our method introduces an isomorphic visual grounding mechanism that maps semantic directives (e.g., “remove grass”) into geometrically consistent latent perturbations, enabling geometry-aware flow propagation. Trained end-to-end on a synthetic multimodal dataset, FlowInOne achieves competitive FID scores while supporting heterogeneous input combinations. Though currently a research prototype, it demonstrates the feasibility of unifying multimodal generation through visual latent isomorphism, offering a path toward simpler, more scalable generative architectures.
-
+We describe FlowInOne, a design for multimodal image generation in which diverse inputs (sketches, handwritten text, layout primitives and symbolic instructions) are drawn as one picture and a single flow matching model generates an image from that picture. The accompanying code implements a part of this design: a rasterizer that draws three kinds of symbols, a convolutional and transformer encoder, a U-Net, and the straight-path flow matching loss. The U-Net does not run in its current form and ignores the encoded picture, no model has been trained, and the repository contains no dataset or evaluation. The paper therefore reports no experimental result. It is a research prototype and a statement of an idea that has not been tested.
 \end{abstract}
 
-\section{Introduction}
-Multimodal image generation systems typically rely on separate encoders and alignment mechanisms for each input modality, increasing complexity and limiting generalization. While models like DALL-E~\cite{ramesh2021zero} and Imagen~\cite{saharia2022photorealistic} excel at text-to-image synthesis, they struggle with structured inputs such as sketches or layouts. Systems like Pix2Seq~\cite{chen2022pix2seq} and LayoutGPT~\cite{li2023layoutgpt} handle geometric primitives but lack support for freeform modalities like handwriting.
+\section*{Correction (December 2026)}
+The first version of this paper reported a Fr\'echet Inception Distance of 18.7 on a synthetic dataset of 200{,}000 prompts, ablations, a 30-person user study and a latency of 1.2 s on an A100. The repository contains no dataset, no trained weights, no evaluation script and no log of any run, and the code cannot train or sample (the U-Net raises an error in its forward pass). Those results are removed. The sections on the method, the implementation and the results were also changed: they described per-modality encoders, cross-attention fusion, a BERT-based instruction encoder, a learned semantic-grounding module, a geometry regulariser and an adversarial loss, and a pipeline built on Pillow image plugins. None of these is in the code. The text now separates what the code does from the design that was intended. Claims that no existing system unifies modalities, and the novelty claims built on them, are removed because they were not checked against the literature, and references that could not be verified were dropped. The sign convention of the flow was also changed to match the code.
 
-We propose FlowInOne, which reframes multimodal generation as an \textit{image-in, image-out} flow matching problem. Instead of processing modalities separately, we project all inputs into a unified 2D visual latent space that preserves both semantic meaning and spatial structure. This enables a single flow matching model to denoise and generate images conditioned solely on this fused visual prompt. The key insight is that non-visual semantics (e.g., edit commands) can be isomorphically mapped into spatially grounded latent perturbations, allowing geometrically coherent generation without auxiliary losses. Our approach reduces architectural fragmentation and supports arbitrary modality combinations within one framework.
+\section{Introduction}
+Multimodal image generation systems typically use separate encoders for each input modality, for example text~\cite{ramesh2021zero,saharia2022photorealistic} or edge maps and sketches~\cite{isola2017image,zhang2023controlnet}. FlowInOne explores a different framing, \textit{image-in, image-out}: draw every input, including symbols and text, onto one canvas, and let a single flow matching generator work from that picture. For example, the instruction ``remove grass'' would be drawn as a checked box with a label. The hope is that one generator can then accept any combination of inputs without per-modality components.
+
+This is an untested idea. The code covers the drawing step, an encoder and the training objective; it does not yet contain a working generator, and nothing has been measured.
 
 \section{Related Work}
-Text-to-image generation has advanced rapidly with diffusion-based models. DALL-E~\cite{ramesh2021zero} and Imagen~\cite{saharia2022photorealistic} use autoregressive or diffusion decoders conditioned on text embeddings. However, these models are limited in handling spatially precise inputs. Sketch-based interfaces like EdgeConnect~\cite{nazeri2019edgeconnect} and Sketch-ModFill~\cite{gu2022sketchmodfill} focus on edge-to-image translation but do not integrate text or symbolic commands.
+Text-to-image models such as DALL-E~\cite{ramesh2021zero} and Imagen~\cite{saharia2022photorealistic} condition on text embeddings, and latent diffusion~\cite{rombach2022high} moves generation into a learned latent space. Pix2Pix~\cite{isola2017image} and ControlNet~\cite{zhang2023controlnet} condition on pixel-aligned inputs such as edge maps. Flow matching~\cite{lipman2023flow} and rectified flow~\cite{liu2022flow} train a model to predict the velocity along a straight path between noise and data. FlowInOne uses the straight-path objective with a picture-valued condition. A comparison with existing multimodal generators has not been made.
 
-Layout-to-image models such as Layout2Img~\cite{zhao2021layout2img} and LDM-LatentLayout~\cite{liu2023layout} encode bounding boxes and labels into latent codes, yet require modality-specific pipelines. Recent work in multimodal grounding, such as Flamingo~\cite{alayrac2022flamingo}, uses perceiver resamplers to align vision and language, but still maintains separate processing streams.
+\section{Method as implemented}
+The code (package \texttt{sketch2dream}) has three steps.
 
-Flow matching~\cite{lipman2023flow} offers an alternative to diffusion, enabling straight-path interpolation between noise and data. While typically used in single-modality settings, we extend it to unified multimodal generation by enforcing visual isomorphism across inputs.
+\paragraph{Drawing.} A list of symbols, each with a type (\texttt{rectangle}, \texttt{arrow} or \texttt{checkbox}), a box $[x,y,w,h]$ and optional text, is drawn onto a white $512\times512$ canvas with soft line masks. Text is drawn as a blank rectangle below the symbol, not as letters.
 
-\section{Methodology}
-FlowInOne consists of two stages: (1) multimodal encoding into a shared visual latent space, and (2) flow matching-based image generation.
+\paragraph{Encoding.} A network of residual convolution blocks, a projection to $C=256$ channels and a six-layer transformer encoder maps the picture to a feature grid of shape $(B,H,W,256)$.
 
-\subsection{Visual Latent Encoding}
-Let $\mathcal{M} = \{\text{sketch}, \text{text}, \text{layout}, \text{instruction}\}$ be the set of input modalities. Each modality $m \in \mathcal{M}$ is encoded into a 2D latent map $z_m \in \mathbb{R}^{H \times W \times C}$ via a dedicated encoder $E_m$. For sketches and handwritten text, we use a CNN-based encoder pretrained on line drawings. Layout primitives (bounding boxes, labels) are rasterized into channel-wise maps and processed via a lightweight UNet. Symbolic instructions (e.g., “add tree”) are embedded using a BERT-based model~\cite{devlin2019bert} and spatially projected using a learned attention mask conditioned on layout context.
-
-All latents are fused via cross-attention fusion:
+\paragraph{Flow matching.} With clean image $x_0$ and noise $\epsilon\sim\mathcal{N}(0,I)$ the code uses the straight path
 \begin{equation}
-    z_f = \sum_{m \in \mathcal{M}} \alpha_m(z_m) \cdot \text{Proj}_C(z_m),
+    x_t = (1-t)\,x_0 + t\,\epsilon, \qquad v = \epsilon - x_0,
 \end{equation}
-where $\alpha_m$ are attention weights computed over key-query interactions, and $\text{Proj}_C$ ensures channel consistency. The fused latent $z_f$ serves as the visual prompt.
-
-\subsection{Isomorphic Semantic Grounding}
-To embed non-visual semantics (e.g., “remove grass”) into $z_f$, we introduce an isomorphic mapping module. Given a text instruction $t$, we compute its embedding $e_t$, then predict a residual perturbation $\Delta z \in \mathbb{R}^{H \times W \times C}$ via a spatial MLP conditioned on $e_t$ and scene layout:
+with $t$ drawn uniformly from $[0,1]$, and the loss
 \begin{equation}
-    \Delta z = \text{MLP}(e_t \oplus z_{\text{layout}}),
+    \mathcal{L} = \mathbb{E}_{t,x_0,\epsilon}\left[\| v - G_\theta(x_t, t, c) \|^2\right],
 \end{equation}
-where $\oplus$ denotes concatenation. This ensures semantic edits are geometrically grounded. The final visual prompt becomes $z_{\text{prompt}} = z_f + \Delta z$.
+where $c$ is the encoder output. Sampling starts from noise and takes 50 steps $x \leftarrow x - v/50$ from $t=1$ to $t=0$.
 
-\subsection{Flow Matching Generation}
-We train a conditional flow matching model $G_\theta$ to generate images by flowing from noise to data. Given $z_{\text{prompt}}$, we define a straight path:
-\begin{equation}
-    x_t = (1 - t) \epsilon + t x_0, \quad \epsilon \sim \mathcal{N}(0, I), \quad x_0 \sim p_{\text{data}},
-\end{equation}
-with velocity $v_t = x_0 - \epsilon$. The model predicts $v_t$ conditioned on $z_{\text{prompt}}$ and $t$:
-\begin{equation}
-    \mathcal{L} = \mathbb{E}_{t,x_0,\epsilon} \left[ \| v_t - G_\theta(x_t, t, z_{\text{prompt}}) \|^2 \right].
-\end{equation}
-At inference, we integrate the ODE $\frac{dx}{dt} = G_\theta(x_t, t, z_{\text{prompt}})$ from $t=0$ to $t=1$ to generate $x_0$.
-
-\section{Implementation}
-We implement FlowInOne in PyTorch using a U-Net backbone for $G_\theta$ with spatial cross-attention layers to condition on $z_{\text{prompt}}$. The visual encoders are lightweight CNNs or transformers, all mapping to a common latent dimension $C=256$, $H=W=64$.
-
-The system leverages PIL modules for input preprocessing:
+\section{Limitations of the code}
 \begin{itemize}
-    \item \texttt{BmpImagePlugin.py}, \texttt{DcxImagePlugin.py}: Handle sketch and layout rasterization.
-    \item \texttt{BdfFontFile.py}: Render handwritten text from glyph sequences.
-    \item \texttt{CurImagePlugin.py}, \texttt{AvifImagePlugin.py}: Support diverse output formats.
+    \item The condition $c$ is passed to the U-Net but never read, and the conditioning layer that would use it is created but never called. As written, training and sampling would be unconditional and the encoder would receive no gradient.
+    \item The U-Net's forward pass raises an error: its time embedding has 3 channels but is added to wider feature maps, and its decoder upsamples although its encoder never downsamples.
+    \item The command-line tool and \texttt{predict} build new untrained networks and never load a checkpoint.
+    \item No dataset, trained weights or evaluation code is included.
 \end{itemize}
-Inputs are normalized and resized to $256\times256$ before encoding.
 
-We train on a synthetic dataset of 200K multimodal prompts, combining COCO~\cite{lin2014microsoft} images with procedurally generated sketches, layouts, and instructions. Optimization uses AdamW ($\beta_1=0.9$, $\beta_2=0.999$) with LR=1e-4 and batch size 64 over 500K steps. We evaluate using FID (Fréchet Inception Distance) and user studies on semantic fidelity and geometric coherence.
+\section{Intended design (not implemented)}
+The original proposal went further than the code. It would encode each modality with its own network, fuse the resulting maps with attention weights, add a learned perturbation derived from an instruction embedding so that an edit command such as ``remove grass'' is grounded spatially, and train the encoder and generator jointly. These parts are not in the repository and nothing is known about whether they work.
 
-\section{Results and Discussion}
-FlowInOne achieves a FID score of 18.7 on the test set, competitive with modality-specific models (e.g., 17.9 for text-only Imagen-T5XXL). Ablation studies show that removing isomorphic grounding increases FID by 4.2 and reduces user-rated edit accuracy from 82\% to 63\%.
-
-In multimodal settings, FlowInOne outperforms late-fusion baselines by 6.1 FID points, demonstrating the benefit of early visual unification. User studies (N=30) rate FlowInOne higher in spatial coherence (4.3/5 vs 3.5) when combining layout and text edits.
-
-However, limitations remain. The model struggles with highly abstract instructions (e.g., “make it peaceful”) without visual anchors. Runtime latency is 1.2s per image (A100), suitable for offline use but not real-time interaction.
-
-Despite technical promise, FlowInOne lacks a clear commercial pathway. It does not outperform specialized tools like Adobe Firefly in end-user workflows, nor does it integrate with existing design pipelines. As a lab prototype, its primary value is academic—demonstrating that multimodal generation can be reduced to visual latent flow matching.
+\section{Results}
+There are no results. No experiment has been run with this code, so the paper makes no claim about image quality, speed or comparison with other systems. An evaluation would need a dataset of sketch-like prompts paired with target images, a working generator, and a metric such as FID with several seeds.
 
 \section{Conclusion and Future Work}
-FlowInOne presents a novel paradigm: unifying multimodal generation through visual latent isomorphism and flow matching. By encoding all inputs as denoisable image-like latents, we eliminate modality-specific components and enable coherent, geometry-aware generation.
-
-Future work includes extending to video and 3D, improving instruction grounding via world models, and exploring on-device deployment. While commercial viability remains uncertain, FlowInOne opens new directions for simplifying multimodal AI architectures through visual unification.
+FlowInOne describes drawing all inputs as one picture for a flow matching generator. The repository implements the drawing and encoding steps and the loss, but not a working generator. The next steps are to fix the U-Net, make it use the condition, choose or build a dataset, train, and measure.
 
 \bibliography{references}
 \bibliographystyle{plainnat}
